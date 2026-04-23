@@ -1,0 +1,312 @@
+import tkinter as tk
+import heapq
+from tkinter import messagebox
+
+# ============== A* Algorithm ==============
+class AStar:
+    def __init__(self, grid, start, end):
+        self.grid = grid
+        self.start = start
+        self.end = end
+        self.rows = len(grid)
+        self.cols = len(grid[0])
+    
+    def heuristic(self, a, b):
+        """Manhattan distance heuristic"""
+        return abs(a[0] - b[0]) + abs(a[1] - b[1])
+    
+    def get_neighbors(self, node):
+        """Get 4-directional neighbors (up, down, left, right)"""
+        neighbors = []
+        row, col = node
+        directions = [(0, 1), (1, 0), (0, -1), (-1, 0)]  # right, down, left, up
+        
+        for dr, dc in directions:
+            new_row, new_col = row + dr, col + dc
+            if 0 <= new_row < self.rows and 0 <= new_col < self.cols:
+                if self.grid[new_row][new_col] != 1:  # 1 = obstacle
+                    neighbors.append((new_row, new_col))
+        return neighbors
+    
+    def find_path(self):
+        """Main A* algorithm"""
+        start_node = self.start
+        end_node = self.end
+        
+        # Priority queue: (f_score, counter, node)
+        open_set = [(0, 0, start_node)]
+        counter = 1
+        
+        # Track paths
+        came_from = {}
+        
+        # g_score: cost from start to node
+        g_score = {start_node: 0}
+        
+        # f_score: g_score + heuristic
+        f_score = {start_node: self.heuristic(start_node, end_node)}
+        
+        # Track visited nodes for visualization
+        visited_nodes = []
+        
+        while open_set:
+            current = heapq.heappop(open_set)[2]
+            visited_nodes.append(current)
+            
+            # Goal reached
+            if current == end_node:
+                # Reconstruct path
+                path = []
+                while current in came_from:
+                    path.append(current)
+                    current = came_from[current]
+                path.append(start_node)
+                path.reverse()
+                return path, visited_nodes
+            
+            for neighbor in self.get_neighbors(current):
+                tentative_g = g_score[current] + 1  # Each move costs 1
+                
+                if neighbor not in g_score or tentative_g < g_score[neighbor]:
+                    came_from[neighbor] = current
+                    g_score[neighbor] = tentative_g
+                    f = tentative_g + self.heuristic(neighbor, end_node)
+                    f_score[neighbor] = f
+                    heapq.heappush(open_set, (f, counter, neighbor))
+                    counter += 1
+        
+        return None, visited_nodes  # No path found
+
+
+# ============== GUI using Tkinter ==============
+class GridPathfinder:
+    def __init__(self, root):
+        self.root = root
+        self.root.title("A* Pathfinder - Grid Game")
+        self.root.resizable(False, False)
+        
+        # Game constants
+        self.GRID_SIZE = 20  # 20x20 grid
+        self.CELL_SIZE = 30  # 30 pixels per cell
+        self.WIDTH = self.GRID_SIZE * self.CELL_SIZE
+        self.HEIGHT = self.GRID_SIZE * self.CELL_SIZE
+        
+        # Colors
+        self.COLORS = {
+            'empty': 'white',
+            'obstacle': 'black',
+            'start': 'lightgreen',
+            'end': 'lightcoral',
+            'path': 'lightblue',
+            'visited': 'lightgray',
+            'grid_line': 'gray'
+        }
+        
+        # Grid state: 0=empty, 1=obstacle, 2=start, 3=end
+        self.grid = [[0 for _ in range(self.GRID_SIZE)] for _ in range(self.GRID_SIZE)]
+        self.start_pos = None
+        self.end_pos = None
+        self.current_mode = 'start'  # start, end, obstacle
+        
+        # Setup GUI
+        self.setup_gui()
+        
+    def setup_gui(self):
+        # Top frame for buttons
+        top_frame = tk.Frame(self.root)
+        top_frame.pack(pady=10)
+        
+        # Mode selection buttons
+        self.start_btn = tk.Button(top_frame, text="Set START (Green)", 
+                                   command=lambda: self.set_mode('start'),
+                                   bg='lightgreen', width=15)
+        self.start_btn.pack(side=tk.LEFT, padx=5)
+        
+        self.end_btn = tk.Button(top_frame, text="Set END (Red)", 
+                                 command=lambda: self.set_mode('end'),
+                                 bg='lightcoral', width=15)
+        self.end_btn.pack(side=tk.LEFT, padx=5)
+        
+        self.obstacle_btn = tk.Button(top_frame, text="Set OBSTACLE (Black)", 
+                                      command=lambda: self.set_mode('obstacle'),
+                                      bg='gray', width=18)
+        self.obstacle_btn.pack(side=tk.LEFT, padx=5)
+        
+        # Action buttons
+        self.find_btn = tk.Button(top_frame, text="🔍 FIND PATH", 
+                                  command=self.find_path,
+                                  bg='yellow', width=12)
+        self.find_btn.pack(side=tk.LEFT, padx=5)
+        
+        self.clear_btn = tk.Button(top_frame, text="🗑️ CLEAR ALL", 
+                                   command=self.clear_all,
+                                   bg='orange', width=12)
+        self.clear_btn.pack(side=tk.LEFT, padx=5)
+        
+        # Status label
+        self.status_label = tk.Label(self.root, text="Mode: START - Click on grid to set start point", 
+                                     font=('Arial', 10), fg='blue')
+        self.status_label.pack(pady=5)
+        
+        # Canvas for drawing grid
+        self.canvas = tk.Canvas(self.root, width=self.WIDTH, height=self.HEIGHT, bg='white')
+        self.canvas.pack()
+        
+        # Draw grid lines
+        self.draw_grid()
+        
+        # Bind mouse click event
+        self.canvas.bind("<Button-1>", self.on_cell_click)
+        
+    def draw_grid(self):
+        """Draw grid lines"""
+        for i in range(self.GRID_SIZE):
+            # Vertical lines
+            self.canvas.create_line(i * self.CELL_SIZE, 0, 
+                                   i * self.CELL_SIZE, self.HEIGHT, 
+                                   fill=self.COLORS['grid_line'])
+            # Horizontal lines
+            self.canvas.create_line(0, i * self.CELL_SIZE, 
+                                   self.WIDTH, i * self.CELL_SIZE, 
+                                   fill=self.COLORS['grid_line'])
+    
+    def draw_cell(self, row, col, color):
+        """Draw a single cell with given color"""
+        x1 = col * self.CELL_SIZE
+        y1 = row * self.CELL_SIZE
+        x2 = x1 + self.CELL_SIZE
+        y2 = y1 + self.CELL_SIZE
+        
+        self.canvas.create_rectangle(x1, y1, x2, y2, fill=color, outline=self.COLORS['grid_line'])
+    
+    def update_grid_display(self):
+        """Update entire grid display based on current state"""
+        for row in range(self.GRID_SIZE):
+            for col in range(self.GRID_SIZE):
+                if self.grid[row][col] == 0:
+                    color = self.COLORS['empty']
+                elif self.grid[row][col] == 1:
+                    color = self.COLORS['obstacle']
+                elif self.grid[row][col] == 2:
+                    color = self.COLORS['start']
+                elif self.grid[row][col] == 3:
+                    color = self.COLORS['end']
+                else:
+                    color = self.COLORS['empty']
+                self.draw_cell(row, col, color)
+    
+    def set_mode(self, mode):
+        """Change current editing mode"""
+        self.current_mode = mode
+        if mode == 'start':
+            self.status_label.config(text="Mode: START - Click on empty cell to set start point", fg='green')
+        elif mode == 'end':
+            self.status_label.config(text="Mode: END - Click on empty cell to set end point", fg='red')
+        elif mode == 'obstacle':
+            self.status_label.config(text="Mode: OBSTACLE - Click on cells to add/remove obstacles", fg='black')
+    
+    def on_cell_click(self, event):
+        """Handle cell click based on current mode"""
+        col = event.x // self.CELL_SIZE
+        row = event.y // self.CELL_SIZE
+        
+        if not (0 <= row < self.GRID_SIZE and 0 <= col < self.GRID_SIZE):
+            return
+        
+        if self.current_mode == 'start':
+            # Remove old start if exists
+            if self.start_pos:
+                old_row, old_col = self.start_pos
+                self.grid[old_row][old_col] = 0
+            # Set new start
+            if self.grid[row][col] != 1 and self.grid[row][col] != 3:  # Not obstacle or end
+                self.grid[row][col] = 2
+                self.start_pos = (row, col)
+                self.update_grid_display()
+                self.status_label.config(text=f"Start set at ({row}, {col})", fg='green')
+            else:
+                messagebox.showwarning("Invalid", "Cannot place start on obstacle or end!")
+                
+        elif self.current_mode == 'end':
+            # Remove old end if exists
+            if self.end_pos:
+                old_row, old_col = self.end_pos
+                self.grid[old_row][old_col] = 0
+            # Set new end
+            if self.grid[row][col] != 1 and self.grid[row][col] != 2:  # Not obstacle or start
+                self.grid[row][col] = 3
+                self.end_pos = (row, col)
+                self.update_grid_display()
+                self.status_label.config(text=f"End set at ({row}, {col})", fg='red')
+            else:
+                messagebox.showwarning("Invalid", "Cannot place end on obstacle or start!")
+                
+        elif self.current_mode == 'obstacle':
+            # Toggle obstacle
+            if (row, col) == self.start_pos:
+                messagebox.showwarning("Invalid", "Cannot place obstacle on start point!")
+            elif (row, col) == self.end_pos:
+                messagebox.showwarning("Invalid", "Cannot place obstacle on end point!")
+            else:
+                if self.grid[row][col] == 1:
+                    self.grid[row][col] = 0
+                    self.status_label.config(text=f"Removed obstacle at ({row}, {col})", fg='black')
+                elif self.grid[row][col] == 0:
+                    self.grid[row][col] = 1
+                    self.status_label.config(text=f"Added obstacle at ({row}, {col})", fg='black')
+                self.update_grid_display()
+    
+    def find_path(self):
+        """Execute A* algorithm and display path"""
+        if not self.start_pos or not self.end_pos:
+            messagebox.showwarning("Warning", "Please set both START and END points!")
+            return
+        
+        # Create grid for A* (0=empty, 1=obstacle)
+        astar_grid = [[0 for _ in range(self.GRID_SIZE)] for _ in range(self.GRID_SIZE)]
+        for row in range(self.GRID_SIZE):
+            for col in range(self.GRID_SIZE):
+                if self.grid[row][col] == 1:
+                    astar_grid[row][col] = 1
+        
+        # Run A* algorithm
+        astar = AStar(astar_grid, self.start_pos, self.end_pos)
+        path, visited = astar.find_path()
+        
+        # First, show visited nodes in light gray
+        for node in visited:
+            if node != self.start_pos and node != self.end_pos:
+                if self.grid[node[0]][node[1]] != 1:  # Not obstacle
+                    self.draw_cell(node[0], node[1], self.COLORS['visited'])
+        
+        # Then show the path
+        if path:
+            for node in path:
+                if node != self.start_pos and node != self.end_pos:
+                    self.draw_cell(node[0], node[1], self.COLORS['path'])
+            self.status_label.config(text=f"Path found! Length: {len(path)} steps", fg='green')
+            messagebox.showinfo("Success", f"Path found with {len(path)} steps!")
+        else:
+            self.status_label.config(text="No path found! Try removing some obstacles.", fg='red')
+            messagebox.showerror("No Path", "Could not find a path from start to end!")
+        
+        # Redraw start and end to ensure they stay visible
+        if self.start_pos:
+            self.draw_cell(self.start_pos[0], self.start_pos[1], self.COLORS['start'])
+        if self.end_pos:
+            self.draw_cell(self.end_pos[0], self.end_pos[1], self.COLORS['end'])
+    
+    def clear_all(self):
+        """Clear everything and reset grid"""
+        self.grid = [[0 for _ in range(self.GRID_SIZE)] for _ in range(self.GRID_SIZE)]
+        self.start_pos = None
+        self.end_pos = None
+        self.update_grid_display()
+        self.status_label.config(text="Cleared! Set START and END points.", fg='blue')
+
+
+# ============== Main Program ==============
+if __name__ == "__main__":
+    root = tk.Tk()
+    app = GridPathfinder(root)
+    root.mainloop()
